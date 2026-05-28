@@ -40,6 +40,7 @@ export async function uploadDocument(
       message: 'Document is being processed. Check status via GET /documents.',
     });
   } catch (err) {
+    logger.error('Upload failed', { error: (err as Error).message, stack: (err as Error).stack });
     next(err);
   }
 }

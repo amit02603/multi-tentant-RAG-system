@@ -1,5 +1,5 @@
-import { Router } from 'express';
-import multer from 'multer';
+import { Router, Request, Response, NextFunction } from 'express';
+import multer, { MulterError } from 'multer';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { authenticate } from '../../middleware/auth';
@@ -8,8 +8,11 @@ import { uploadLimiter } from '../../middleware/rateLimiter';
 import * as documentController from '../controllers/documentController';
 import { config } from '../../config';
 
+// Use absolute path — relative paths can behave unexpectedly on Windows
+const uploadDir = path.resolve(config.uploads.dir);
+
 const storage = multer.diskStorage({
-  destination: config.uploads.dir,
+  destination: uploadDir,
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname);
     cb(null, `${uuidv4()}${ext}`);
@@ -28,6 +31,25 @@ const upload = multer({
   },
 });
 
+// Wrap multer so its errors reach our central error handler
+function handleUpload(req: Request, res: Response, next: NextFunction): void {
+  upload.single('file')(req, res, (err) => {
+    if (err instanceof MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        res.status(400).json({ error: `File too large. Max size is ${config.uploads.maxFileSizeMB}MB` });
+        return;
+      }
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (err) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    next();
+  });
+}
+
 const router = Router({ mergeParams: true });
 
 router.post(
@@ -35,7 +57,7 @@ router.post(
   authenticate,
   tenantGuard,
   uploadLimiter,
-  upload.single('file'),
+  handleUpload,
   documentController.uploadDocument
 );
 
