@@ -12,8 +12,8 @@ import { logger } from '../utils/logger';
 const groq = new Groq({ apiKey: config.groq.apiKey });
 
 function getConfidence(avgSimilarity: number): QueryResult['confidence'] {
-  if (avgSimilarity >= 0.80) return 'high';
-  if (avgSimilarity >= 0.65) return 'medium';
+  if (avgSimilarity >= 0.35) return 'high';
+  if (avgSimilarity >= 0.20) return 'medium';
   return 'low';
 }
 
