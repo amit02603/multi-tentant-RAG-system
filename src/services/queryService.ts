@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import Groq from 'groq-sdk';
 import { config } from '../config';
 import { embedText } from './embeddingService';
 import { retrieveChunks } from '../rag/retrieval';
@@ -9,7 +9,7 @@ import { cache } from './cacheService';
 import { AppError } from '../middleware/errorHandler';
 import { logger } from '../utils/logger';
 
-const genAI = new GoogleGenerativeAI(config.gemini.apiKey);
+const groq = new Groq({ apiKey: config.groq.apiKey });
 
 function getConfidence(avgSimilarity: number): QueryResult['confidence'] {
   if (avgSimilarity >= 0.80) return 'high';
@@ -22,7 +22,7 @@ export async function runQuery(
   question: string,
   tenantName?: string
 ): Promise<QueryResult> {
-  // 1. Guardrail check — happens before any API call
+  // 1. Guardrail check
   const guardrail = validateQuery(question);
   if (!guardrail.safe) {
     throw new AppError(
@@ -32,7 +32,7 @@ export async function runQuery(
     );
   }
 
-  // 2. Check query cache (keyed by tenantId + question hash)
+  // 2. Check query cache
   const cacheKey = `query:${tenantId}:${Buffer.from(question).toString('base64').slice(0, 48)}`;
   const cached = await cache.get<QueryResult>(cacheKey);
   if (cached) {
@@ -43,10 +43,10 @@ export async function runQuery(
   // 3. Embed the question
   const queryEmbedding = await embedText(question);
 
-  // 4. Retrieve top-k chunks scoped to this tenant ONLY
+  // 4. Retrieve top-k chunks
   const chunks = await retrieveChunks(tenantId, queryEmbedding, config.rag.topK);
 
-  // 5. Check similarity threshold — reject if no good context found
+  // 5. Check similarity threshold
   if (chunks.length === 0 || chunks[0].similarity < config.rag.similarityThreshold) {
     return {
       answer:
@@ -62,13 +62,15 @@ export async function runQuery(
   const systemPrompt = buildSystemPrompt(tenantName);
   const userPrompt = buildUserPrompt(question, contextTexts);
 
-  const model = genAI.getGenerativeModel({
-    model: config.gemini.chatModel,
-    systemInstruction: systemPrompt,
+  const response = await groq.chat.completions.create({
+    model: config.groq.chatModel,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt }
+    ],
   });
 
-  const response = await model.generateContent(userPrompt);
-  const answer = response.response.text();
+  const answer = response.choices[0]?.message?.content ?? 'No response generated';
 
   const avgSimilarity = chunks.reduce((sum, c) => sum + c.similarity, 0) / chunks.length;
 
@@ -76,14 +78,13 @@ export async function runQuery(
     answer,
     sources: chunks.map((c) => ({
       document_id: c.document_id,
-      chunk_text: c.chunk_text.slice(0, 300), // truncate for response size
+      chunk_text: c.chunk_text.slice(0, 300),
       similarity: Math.round(c.similarity * 1000) / 1000,
     })),
     confidence: getConfidence(avgSimilarity),
     tenant_id: tenantId,
   };
 
-  // Cache successful queries for 5 minutes
   await cache.set(cacheKey, result, 300);
 
   logger.info('Query completed', {

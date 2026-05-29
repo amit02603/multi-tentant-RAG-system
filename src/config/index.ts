@@ -20,10 +20,14 @@ export const config = {
     password: required('DB_PASSWORD'),
   },
 
-  gemini: {
-    apiKey: required('GEMINI_API_KEY'),
-    chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-1.5-flash',
-    embeddingModel: process.env.GEMINI_EMBEDDING_MODEL || 'text-embedding-004',
+  groq: {
+    apiKey: required('GROQ_API_KEY'),
+    chatModel: process.env.GROQ_CHAT_MODEL || 'llama3-8b-8192',
+  },
+
+  huggingface: {
+    apiKey: required('HUGGINGFACE_API_KEY'),
+    embeddingModel: process.env.HF_EMBEDDING_MODEL || 'sentence-transformers/all-mpnet-base-v2',
   },
 
   jwt: {

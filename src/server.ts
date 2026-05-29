@@ -2,7 +2,7 @@ import app from './app';
 import { config } from './config';
 import pool from './db';
 import { logger } from './utils/logger';
-
+  
 async function start() {
   // Quick DB connectivity check before accepting traffic
   try {

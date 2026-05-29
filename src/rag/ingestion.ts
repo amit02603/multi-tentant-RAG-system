@@ -30,7 +30,18 @@ export async function ingestDocument(
   const chunks = chunkText(rawText, config.rag.chunkSize, config.rag.chunkOverlap);
   logger.info(`Chunked document into ${chunks.length} chunks`, { documentId, tenantId });
 
-  const embeddings = await embedBatch(chunks);
+  logger.info('Starting embedding generation...', { model: config.huggingface.embeddingModel });
+  let embeddings: number[][];
+  try {
+    embeddings = await embedBatch(chunks);
+  } catch (err) {
+    const message = (err as Error).message;
+    logger.error('Embedding failed — check HUGGINGFACE_API_KEY and model name in .env', {
+      model: config.huggingface.embeddingModel,
+      error: message,
+    });
+    throw err;
+  }
 
   // Bulk insert chunks with embeddings
   const client = await pool.connect();
