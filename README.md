@@ -9,7 +9,8 @@ A production-grade Retrieval-Augmented Generation system supporting multiple iso
 - **Runtime**: Node.js 20 + TypeScript
 - **Framework**: Express
 - **Database**: PostgreSQL 16 + pgvector
-- **LLM + Embeddings**: Google Gemini (gemini-1.5-flash + text-embedding-004)
+- **LLM**: Groq (`llama-3.1-8b-instant`)
+- **Embeddings**: Local via Xenova/Transformers (`all-mpnet-base-v2`, 100% offline, 768-dim)
 - **Cache**: Redis (optional — graceful degradation)
 - **Auth**: JWT (tenant-scoped)
 - **Containerization**: Docker Compose
@@ -27,7 +28,7 @@ A production-grade Retrieval-Augmented Generation system supporting multiple iso
 
 ```bash
 cp .env.example .env
-# Edit .env — set GEMINI_API_KEY and DB_PASSWORD at minimum
+# Edit .env — set GROQ_API_KEY and DB_PASSWORD at minimum
 ```
 
 ### 2. Start infrastructure
@@ -68,7 +69,7 @@ docker compose up
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `GEMINI_API_KEY` | ✅ | — | Google AI Studio API key |
+| `GROQ_API_KEY` | ✅ | — | Groq API key for chat generation |
 | `DB_PASSWORD` | ✅ | — | PostgreSQL password |
 | `JWT_SECRET` | ✅ | — | Secret for signing JWTs |
 | `DB_HOST` | | `localhost` | PostgreSQL host |
@@ -78,7 +79,7 @@ docker compose up
 | `CHUNK_SIZE` | | `500` | Words per chunk |
 | `CHUNK_OVERLAP` | | `50` | Overlap words between chunks |
 | `TOP_K` | | `5` | Number of chunks retrieved per query |
-| `SIMILARITY_THRESHOLD` | | `0.65` | Minimum cosine similarity to use a chunk |
+| `SIMILARITY_THRESHOLD` | | `0.15` | Minimum cosine similarity to use a chunk |
 
 ---
 
@@ -171,7 +172,7 @@ Content-Type: application/json
     {
       "document_id": "uuid",
       "chunk_text": "Refunds are processed within 7 business days...",
-      "similarity": 0.87
+      "similarity": 0.28
     }
   ],
   "confidence": "high",
@@ -198,9 +199,9 @@ Client
         └─► Controller
               └─► Service Layer
                     ├─► Guardrail Check
-                    ├─► Embedding Service (Google text-embedding-004)
+                    ├─► Embedding Service (Local Xenova all-mpnet-base-v2)
                     ├─► Retrieval (pgvector — tenant-scoped)
-                    └─► LLM (Google gemini-1.5-flash)
+                    └─► LLM (Groq Llama 3)
 ```
 
 ---
@@ -230,7 +231,7 @@ The system blocks these categories of queries **before any LLM call**:
 - **Jailbreaking**: "jailbreak", "bypass filters"
 
 Additionally:
-- Queries returning chunks below the **cosine similarity threshold** (default: 0.65) return a safe fallback response instead of a low-confidence hallucinated answer
+- Queries returning chunks below the **cosine similarity threshold** (default: 0.15) return a safe fallback response instead of a low-confidence hallucinated answer
 - The LLM system prompt explicitly instructs the model to only answer from provided context
 
 ---
@@ -241,16 +242,16 @@ Additionally:
 PDF Upload
   → pdf-parse extracts text
   → Sliding window chunker (500 words, 50 overlap)
-  → text-embedding-004 generates 768-dim vectors
+  → Xenova local model generates 768-dim vectors offline
   → Stored in pgvector with tenant_id
 
 Query
   → Guardrail check
-  → Embed question (768-dim)
+  → Embed question (768-dim locally)
   → Cosine similarity search (WHERE tenant_id = X, top 5)
-  → Threshold check (>= 0.65)
+  → Threshold check (>= 0.15)
   → Build context + strict system prompt
-  → gemini-1.5-flash generates answer
+  → Groq Llama 3.1 generates answer
   → Return answer + sources + confidence
 ```
 
@@ -259,7 +260,7 @@ Query
 ## Scaling Considerations
 
 - **Vector index**: Using HNSW (not IVFFlat) — no training step, better recall at scale
-- **Embedding batch processing**: Free-tier rate limit friendly (120ms delay between calls)
+- **Local Embeddings**: Embeddings are generated locally, completely avoiding rate limits and network latency
 - **Redis caching**: Repeated identical queries are served from cache, not re-embedded
 - **Async ingestion**: Document upload returns immediately, ingestion runs in background
 - **API key lookup**: Currently does a bcrypt compare on all tenants — fine up to ~1000 tenants. Fix: store a non-hashed key prefix for O(1) lookup
@@ -274,7 +275,7 @@ Query
 | Raw pg pool over ORM | More verbose, but tenant_id filters are explicit and auditable |
 | Async ingestion without job queue | Simpler, but no retry logic — failed ingestions are marked 'failed' only |
 | Word-based chunking | Simpler than semantic chunking, may split mid-sentence |
-| Free-tier Gemini | Rate limits apply — for production, upgrade the plan |
+| Free-tier Groq API | Incredible speed, but rate limits apply — for production, upgrade the plan |
 
 ---
 
