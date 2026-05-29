@@ -22,7 +22,7 @@ export const config = {
 
   groq: {
     apiKey: required('GROQ_API_KEY'),
-    chatModel: process.env.GROQ_CHAT_MODEL || 'llama3-8b-8192',
+    chatModel: process.env.GROQ_CHAT_MODEL || 'llama-3.1-8b-instant',
   },
 
   huggingface: {
